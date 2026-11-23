@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 from typing import Any, Callable, Literal, overload
 
+import numpy as np
 import pandas as pd
 
 from asf.metrics.baselines import running_time_closed_gap
@@ -279,6 +280,10 @@ def evaluate_selector(
     algorithm_pre_selector: Any | None = None,
     metric: Callable[..., float] = running_time_closed_gap,
     return_per_instance: Literal[False] = False,
+    selected_feature_columns: list[str] | None = None,
+    selected_feature_groups: dict[str, Any] | None = None,
+    selected_feature_time_columns: list[str] | None = None,
+    feature_permutation_seed: int | None = None,
 ) -> tuple[float, Any]: ...
 
 
@@ -292,6 +297,10 @@ def evaluate_selector(
     algorithm_pre_selector: Any | None = None,
     metric: Callable[..., float] = running_time_closed_gap,
     return_per_instance: Literal[True] = True,
+    selected_feature_columns: list[str] | None = None,
+    selected_feature_groups: dict[str, Any] | None = None,
+    selected_feature_time_columns: list[str] | None = None,
+    feature_permutation_seed: int | None = None,
 ) -> tuple[float, Any, dict[str, float]]: ...
 
 
@@ -304,6 +313,10 @@ def evaluate_selector(
     algorithm_pre_selector: Any | None = None,
     metric: Callable[..., float] = running_time_closed_gap,
     return_per_instance: bool = False,
+    selected_feature_columns: list[str] | None = None,
+    selected_feature_groups: dict[str, Any] | None = None,
+    selected_feature_time_columns: list[str] | None = None,
+    feature_permutation_seed: int | None = None,
 ) -> tuple[float, Any] | tuple[float, Any, dict[str, float]]:
     """
     Runs HPO for a selector on a given ASlib scenario and fold, returns test
@@ -327,6 +340,15 @@ def evaluate_selector(
         Metric function to evaluate the selector.
     return_per_instance : bool, default=False
         If True, also return per-instance scores dictionary.
+    selected_feature_columns : list[str] or None, default=None
+        Optional feature columns to keep before splitting the data.
+    selected_feature_groups : dict[str, Any] or None, default=None
+        Optional feature group metadata matching selected_feature_columns.
+    selected_feature_time_columns : list[str] or None, default=None
+        Optional feature-time columns to keep before splitting the data.
+    feature_permutation_seed : int or None, default=None
+        Reassign complete feature and feature-cost rows to instances using a
+        deterministic permutation before splitting the data.
 
     Returns
     -------
@@ -352,11 +374,55 @@ def evaluate_selector(
         algorithm_features,
     ) = read_aslib_scenario(scenario_path)
 
+    if selected_feature_columns is not None:
+        missing_features = set(selected_feature_columns) - set(features.columns)
+        if missing_features:
+            raise ValueError(
+                f"Selected features are missing from scenario '{scenario_path}': "
+                f"{sorted(missing_features)}"
+            )
+        features = features.loc[:, selected_feature_columns]
+        if selected_feature_groups is not None:
+            feature_groups = selected_feature_groups
+        if selected_feature_time_columns is not None:
+            missing_time_columns = set(selected_feature_time_columns) - set(
+                features_running_time.columns
+            )
+            if missing_time_columns:
+                raise ValueError(
+                    f"Selected feature-time columns are missing from scenario "
+                    f"'{scenario_path}': {sorted(missing_time_columns)}"
+                )
+            if selected_feature_groups is not None and len(selected_feature_groups) == 1:
+                group_name = next(iter(selected_feature_groups))
+                features_running_time = pd.DataFrame(
+                    {
+                        group_name: features_running_time.loc[
+                            :, selected_feature_time_columns
+                        ].sum(axis=1)
+                    },
+                    index=features_running_time.index,
+                )
+            else:
+                features_running_time = features_running_time.loc[
+                    :, selected_feature_time_columns
+                ]
+
     # Align indices
     common_idx = features.index.intersection(cv.index)
     features = features.loc[common_idx]
     performance = performance.loc[common_idx]
     cv = cv.loc[common_idx]
+    features_running_time = features_running_time.loc[common_idx]
+
+    if feature_permutation_seed is not None:
+        permutation = np.random.default_rng(feature_permutation_seed).permutation(
+            len(common_idx)
+        )
+        features = features.iloc[permutation].set_axis(common_idx)
+        features_running_time = features_running_time.iloc[permutation].set_axis(
+            common_idx
+        )
 
     # Split train and test
     train_instance_ids = cv.index[cv["fold"] != fold].unique()

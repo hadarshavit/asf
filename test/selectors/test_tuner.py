@@ -37,6 +37,17 @@ def test_tune_selector_with_preprocessing(dummy_data: Any) -> None:
     """Test tune_selector with preprocessors."""
     features, performance, features_running_time = dummy_data
     preprocessors = [StandardScaler, MinMaxScaler]
+    selectors = [
+        (PairwiseClassifier, {"model_class": [SVMClassifierWrapper]}),
+        (PairwiseRegressor, {"model_class": [SVMRegressorWrapper]}),
+    ]
+    space = SelectorPipeline.get_configuration_space(selector_class=selectors)
+    assert space["pipeline:selector:pairwise_classifier:model_class"].choices == (
+        "SVMClassifierWrapper",
+    )
+    assert space["pipeline:selector:pairwise_regressor:model_class"].choices == (
+        "SVMRegressorWrapper",
+    )
 
     output_dir = tempfile.mkdtemp()
 
@@ -45,10 +56,7 @@ def test_tune_selector_with_preprocessing(dummy_data: Any) -> None:
             features,
             performance,
             features_running_time=features_running_time,
-            selector_class=[
-                (PairwiseClassifier, {"model_class": [SVMClassifierWrapper]}),
-                (PairwiseRegressor, {"model_class": [SVMRegressorWrapper]}),
-            ],
+            selector_class=selectors,
             budget=10.0,
             runcount_limit=2,
             preprocessing_class=preprocessors,

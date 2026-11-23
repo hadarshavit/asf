@@ -683,6 +683,12 @@ class ConfigurableMixin:
 
         # Recursively add configuration spaces for ClassChoice hyperparameters
         for original_hp, prefixed_hp in class_choices:
+            selectors = kwargs.get("selector_class")
+            selector_options = (
+                dict(option for option in selectors if isinstance(option, tuple))
+                if original_hp.name == "selector" and isinstance(selectors, list)
+                else {}
+            )
             for choice_cls in original_hp._class_choices:
                 if hasattr(choice_cls, "get_configuration_space"):
                     # Use the prefix up to and including the ClassChoice param
@@ -692,7 +698,7 @@ class ConfigurableMixin:
                         pre_prefix=child_pre_prefix,
                         parent_param=prefixed_hp,
                         parent_value=choice_cls.__name__,
-                        **kwargs,
+                        **{**kwargs, **selector_options.get(choice_cls, {})},
                     )
 
         return cs
@@ -743,6 +749,7 @@ class ConfigurableMixin:
 
         # Extract values from configuration
         init_kwargs = {}
+        space = getattr(configuration, "config_space", None)
 
         for hp in hyperparameters:
             prefixed_name = f"{prefix}{hp.name}"
@@ -753,7 +760,8 @@ class ConfigurableMixin:
             value = configuration[prefixed_name]
 
             # Try to resolve class from ClassChoice or converted Categorical
-            resolved = cls._resolve_class_from_hp(hp, value)
+            configured_hp = space[prefixed_name] if space is not None else hp
+            resolved = cls._resolve_class_from_hp(configured_hp, value)
             if resolved is not None:
                 chosen_cls = resolved
                 child_pre_prefix = f"{prefix}{hp.name}"
