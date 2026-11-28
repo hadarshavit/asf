@@ -7,6 +7,7 @@ import pandas as pd
 from sklearn.model_selection import KFold
 from sklearn.neighbors import NearestNeighbors
 
+from asf.metrics.baselines import apply_par10
 from asf.presolving.aspeed import CLINGO_AVAIL, Aspeed
 from asf.selectors.abstract_selector import AbstractSelector
 from asf.utils.configurable import ConfigurableMixin
@@ -118,6 +119,7 @@ class ISA(ConfigurableMixin, AbstractSelector):
         self.reduced_features: pd.DataFrame | None = None
         self.reduced_performance: pd.DataFrame | None = None
         self.knn: NearestNeighbors | None = None
+        self._trivial_schedule: list[tuple[str, float]] = []
 
     def _fit(
         self,
@@ -144,6 +146,8 @@ class ISA(ConfigurableMixin, AbstractSelector):
         self.reduced_performance = performance[~trivial_mask].copy()
 
         if self.reduced_features.empty:
+            self.knn = None
+            self._trivial_schedule = self._fallback_schedule(performance)
             return
 
         if self.use_k_tuning:
@@ -215,6 +219,12 @@ class ISA(ConfigurableMixin, AbstractSelector):
 
         return best_k
 
+    def _fallback_schedule(self, performance: pd.DataFrame) -> list[tuple[str, float]]:
+        budget = float(self.budget or 0)
+        if budget <= 0 or performance.shape[1] == 0:
+            return []
+        return [(str(apply_par10(performance, budget).sum().idxmin()), budget)]
+
     def _get_aspeed_schedule(
         self, performance_subset: pd.DataFrame
     ) -> list[tuple[str, float]]:
@@ -239,19 +249,18 @@ class ISA(ConfigurableMixin, AbstractSelector):
 
         aspeed_presolver.fit(features=None, performance=performance_subset)
         schedule = cast(list[tuple[str, float]], aspeed_presolver.predict())
+        schedule = [(algo, time) for algo, time in schedule if time > 0]
+        if not schedule:
+            return self._fallback_schedule(performance_subset)
         schedule.sort(key=lambda x: x[1])
 
         total_time = sum(time for _, time in schedule)
         remaining_time = float(self.budget or 0) - total_time
 
         if remaining_time > 0:
-            if schedule:
-                max_idx = max(range(len(schedule)), key=lambda i: schedule[i][1])
-                algo, time = schedule[max_idx]
-                schedule[max_idx] = (str(algo), float(time + remaining_time))
-            else:
-                # Fallback if aspeed returns empty schedule (unlikely)
-                pass
+            max_idx = max(range(len(schedule)), key=lambda i: schedule[i][1])
+            algo, time = schedule[max_idx]
+            schedule[max_idx] = (str(algo), float(time + remaining_time))
 
         return [(str(a), float(t)) for a, t in schedule]
 
@@ -278,7 +287,7 @@ class ISA(ConfigurableMixin, AbstractSelector):
         if features is None:
             raise ValueError("ISA requires features for prediction.")
         if self.knn is None:
-            return {str(instance): [] for instance in features.index}
+            return {str(instance): self._trivial_schedule.copy() for instance in features.index}
 
         predictions: dict[str, list[tuple[str, float]]] = {}
         for instance_name in features.index:

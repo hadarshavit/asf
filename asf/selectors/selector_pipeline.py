@@ -142,7 +142,7 @@ class SelectorPipeline(ConfigurableMixin):
                 if isinstance(fg_info, dict) and "provides" in fg_info:
                     selected_features.extend(fg_info["provides"])
 
-            available_features = [f for f in selected_features if f in X.columns]
+            available_features = [f for f in dict.fromkeys(selected_features) if f in X.columns]
             if available_features:
                 return X[available_features]
             if selected_features:
