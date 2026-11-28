@@ -1,6 +1,7 @@
 """Tests for ASlib scenario reader."""
 
 from typing import Any
+from unittest.mock import Mock
 
 import os
 import pytest
@@ -202,3 +203,29 @@ def test_evaluate_selector_per_instance(aslib_scenario: Any) -> None:
     assert isinstance(per_instance, dict)
     # i3 is in fold 2
     assert "i3" in per_instance
+
+
+@pytest.mark.parametrize("columns", [["f2"], ["f2", "f1"], []])
+def test_evaluate_selector_selected_features(
+    aslib_scenario: str, columns: list[str]
+) -> None:
+    selector = Mock()
+    hpo_func = Mock(return_value=selector)
+    metric = Mock(return_value=0.5)
+    groups = {"selected": {"provides": columns}}
+
+    evaluate_selector(
+        selector_class=SingleBestSolver,
+        scenario_path=aslib_scenario,
+        fold=2,
+        hpo_func=hpo_func,
+        metric=metric,
+        selected_feature_columns=columns,
+        selected_feature_groups=groups,
+        selected_feature_time_columns=["step1"],
+    )
+
+    assert hpo_func.call_args.kwargs["X"].columns.tolist() == columns
+    assert selector.predict.call_args.args[0].columns.tolist() == columns
+    assert hpo_func.call_args.kwargs["feature_groups"] == groups
+    assert metric.call_args.args[3]["selected"].tolist() == [0.03]

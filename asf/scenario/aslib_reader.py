@@ -12,6 +12,7 @@ import pandas as pd
 
 from asf.metrics.baselines import running_time_closed_gap
 from asf.metrics.par10 import apply_par
+from asf.preprocessing.feature_group_selector import FeatureGroupSelector
 from asf.selectors.baselines import VirtualBestSolver
 from asf.selectors.selector_pipeline import SelectorPipeline
 
@@ -381,7 +382,14 @@ def evaluate_selector(
                 f"Selected features are missing from scenario '{scenario_path}': "
                 f"{sorted(missing_features)}"
             )
-        features = features.loc[:, selected_feature_columns]
+        if selected_feature_columns:
+            # Explicit columns can span groups and have a caller-defined order.
+            column_selector = FeatureGroupSelector(
+                {"selected": {"provides": selected_feature_columns}}
+            )
+            features = column_selector.fit_transform(features)
+        else:
+            features = features.iloc[:, :0]
         if selected_feature_groups is not None:
             feature_groups = selected_feature_groups
         if selected_feature_time_columns is not None:
@@ -393,7 +401,10 @@ def evaluate_selector(
                     f"Selected feature-time columns are missing from scenario "
                     f"'{scenario_path}': {sorted(missing_time_columns)}"
                 )
-            if selected_feature_groups is not None and len(selected_feature_groups) == 1:
+            if (
+                selected_feature_groups is not None
+                and len(selected_feature_groups) == 1
+            ):
                 group_name = next(iter(selected_feature_groups))
                 features_running_time = pd.DataFrame(
                     {
