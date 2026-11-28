@@ -37,7 +37,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Bump version and create release tag")
     parser.add_argument("version", help="New version number (e.g., 0.1.4)")
     parser.add_argument(
-        "--dry-run", action="store_true", help="Do not run git commmands or write files"
+        "--dry-run", action="store_true", help="Do not run git commands or write files"
+    )
+    parser.add_argument(
+        "--no-push", action="store_true", help="Create the commit and tag locally only"
     )
 
     args = parser.parse_args()
@@ -72,22 +75,31 @@ def main() -> None:
 
     # Git operations
     if not args.dry_run:
-        # Check if git is clean
-        status = run_command(["git", "status", "--porcelain"], cwd=root_dir)
-        if status:
-            # We only want to commit the specific files we changed, but if there are
-            # other changes, maybe warn?
-            # Ideally we only stage our files.
-            pass
-
-        run_command(["git", "add", "pyproject.toml", "asf/__init__.py"], cwd=root_dir)
-        run_command(["git", "commit", "-m", f"Release {new_version}"], cwd=root_dir)
-        run_command(["git", "tag", f"v{new_version}"], cwd=root_dir)
+        run_command(
+            [
+                "git",
+                "commit",
+                "-m",
+                f"Release {new_version}",
+                "--",
+                "pyproject.toml",
+                "asf/__init__.py",
+            ],
+            cwd=root_dir,
+        )
+        tag = f"v{new_version}"
+        run_command(["git", "tag", tag], cwd=root_dir)
 
         print("\nSuccess! Changes committed and tagged.")
-        print(f"Run 'git push && git push origin v{new_version}' to publish.")
+        if not args.no_push:
+            run_command(
+                ["git", "push", "--atomic", "origin", "HEAD", f"refs/tags/{tag}"],
+                cwd=root_dir,
+            )
     else:
-        print(f"\n[Dry Run] Would run git add, commit, and tag v{new_version}")
+        print(f"\n[Dry Run] Would commit the version files and tag v{new_version}")
+        if not args.no_push:
+            print(f"[Dry Run] Would push the branch and v{new_version} to origin")
 
 
 if __name__ == "__main__":
